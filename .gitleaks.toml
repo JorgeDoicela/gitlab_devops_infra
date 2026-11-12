@@ -1,0 +1,14 @@
+# Reglas de exclusion y falsos positivos para Gitleaks
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Permitir certificados de prueba, fixtures y claves publicas dummy"
+paths = [
+  '''(?i)test''',
+  '''(?i)spec''',
+  '''(?i)seed''',
+  '''(?i)dummy''',
+  '''(?i)sample'''
+]
+

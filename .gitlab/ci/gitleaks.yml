@@ -1,0 +1,44 @@
+# Deteccion estatica de secretos con Gitleaks en formato SARIF (Agnostico).
+# Proporciona escaneo de credenciales equivalente a GitLab Ultimate en GitLab CE o Free.
+
+variables:
+  GITLEAKS_IMAGE: "zricethezav/gitleaks:v8.18.4"
+
+gitflow:secretos:
+  stage: validar
+  image:
+    name: $GITLEAKS_IMAGE
+    entrypoint: [""]
+  interruptible: true
+  variables:
+    GIT_DEPTH: "0"
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG
+  script:
+    - |
+      set -eu
+      set -- detect --source . --redact --no-banner --verbose \
+        --report-format sarif --report-path gitleaks.sarif
+
+      if [ -f .gitleaks.toml ]; then
+        echo "Aplicando configuracion local .gitleaks.toml."
+        set -- "$@" --config .gitleaks.toml
+      fi
+
+      if gitleaks "$@"; then
+        echo "OK: analisis completado, no se detectaron secretos ni credenciales."
+      else
+        echo
+        echo "ERROR CRITICO: se detectaron posibles credenciales expuestas en el historial."
+        echo "Si es un secreto real, revoquelo y reescriba el historial de commits."
+        echo "Si es un falso positivo probado, agregue la regla de excepcion a .gitleaks.toml."
+        exit 1
+      fi
+  artifacts:
+    when: always
+    expire_in: 7 days
+    paths:
+      - gitleaks.sarif
+

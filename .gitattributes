@@ -1,0 +1,15 @@
+# Normalizacion automatica de saltos de linea
+* text=auto
+
+# Scripts POSIX y manifiestos de contenedores / CI siempre en LF
+*.sh text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.toml text eol=lf
+Dockerfile* text eol=lf
+
+# Scripts de Windows y soluciones Visual Studio en CRLF
+*.ps1 text eol=crlf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.sln text eol=crlf

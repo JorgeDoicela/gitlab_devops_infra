@@ -1,0 +1,54 @@
+# Entorno Local Completo de GitLab CE + GitLab Runner con Docker Compose
+# Uso:
+#   docker compose -f docker-compose.gitlab.yml up -d
+#
+# Acceso web:
+#   http://localhost:8080 (Usuario: root, Password inicial: en /etc/gitlab/initial_root_password dentro del contenedor)
+
+services:
+  gitlab:
+    image: gitlab/gitlab-ce:17.5.1-ce.0
+    restart: always
+    hostname: 'gitlab.local'
+    shm_size: '256m'
+    environment:
+      GITLAB_OMNIBUS_CONFIG: |
+        external_url 'http://localhost:8080'
+        gitlab_rails['gitlab_shell_ssh_port'] = 2222
+        # Optimizacion de recursos para desarrollo local
+        puma['worker_processes'] = 2
+        puma['min_threads'] = 1
+        puma['max_threads'] = 4
+        sidekiq['max_concurrency'] = 10
+        prometheus_monitoring['enable'] = false
+    ports:
+      - '8080:8080'
+      - '2222:22'
+    volumes:
+      - gitlab_config:/etc/gitlab
+      - gitlab_logs:/var/log/gitlab
+      - gitlab_data:/var/opt/gitlab
+    networks:
+      - red_gitlab
+
+  gitlab-runner:
+    image: gitlab/gitlab-runner:alpine
+    restart: always
+    depends_on:
+      - gitlab
+    volumes:
+      - runner_config:/etc/gitlab-runner
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - red_gitlab
+
+networks:
+  red_gitlab:
+    name: red_gitlab_dev
+
+volumes:
+  gitlab_config:
+  gitlab_logs:
+  gitlab_data:
+  runner_config:
+

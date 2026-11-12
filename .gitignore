@@ -1,0 +1,48 @@
+# .NET / C#
+[Bb]in/
+[Oo]bj/
+[Ll]og/
+[Ll]ogs/
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+TestResults/
+cobertura.xml
+vulnerables.txt
+.nuget/
+
+# Node / Angular / Web
+node_modules/
+dist/
+tmp/
+out-tsc/
+.angular/
+.npm/
+coverage/
+reports/
+*.log
+
+# Empaquetado y CI/CD
+paquete/
+release.zip
+gitleaks.sarif
+
+# Configuraciones locales y secretos
+.env
+.env.*
+!.env.example
+appsettings.Development.json
+appsettings.Staging.json
+appsettings.Production.json
+*.pfx
+*.pem
+*.key
+
+# Editores y Sistema Operativo
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db

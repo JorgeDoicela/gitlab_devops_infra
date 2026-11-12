@@ -1,0 +1,239 @@
+# Reglas de GitFlow y Gobernanza de Repositorio (Agnostico y Autónomo).
+# Sustituye a las Push Rules de GitLab Premium/Ultimate usando contenedores Alpine en GitLab CE / Free.
+
+variables:
+  PLANTILLA_VERSION_ESPERADA: "1.0.0"
+  GITFLOW_IMAGE: "alpine:3.20"
+
+stages:
+  - validar
+  - test
+  - paquete
+  - publicar
+  - desplegar
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == "develop"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG
+
+.gitflow:
+  image: $GITFLOW_IMAGE
+  stage: validar
+  interruptible: true
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+
+# Valida convencion de ramas y destinos autorizados.
+gitflow:rama:
+  extends: .gitflow
+  script:
+    - |
+      set -eu
+      origen="$CI_MERGE_REQUEST_SOURCE_BRANCH_NAME"
+      destino="$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
+      trabajo='^(feature|bugfix|chore)/[0-9]+-[a-z0-9]([a-z0-9._-]*[a-z0-9])?$'
+      urgente='^hotfix/[0-9]+-[a-z0-9]([a-z0-9._-]*[a-z0-9])?$'
+      corte='^release/[0-9]+\.[0-9]+$'
+
+      echo "Origen:  $origen"
+      echo "Destino: $destino"
+
+      if echo "$origen" | grep -Eq "$trabajo"; then
+        tipo="trabajo"
+      elif echo "$origen" | grep -Eq "$urgente"; then
+        tipo="hotfix"
+      elif echo "$origen" | grep -Eq "$corte"; then
+        tipo="release"
+      else
+        echo "ERROR: '$origen' no sigue la convencion de ramas requerida:"
+        echo "  feature/<id>-slug"
+        echo "  bugfix/<id>-slug"
+        echo "  hotfix/<id>-slug"
+        echo "  chore/<id>-slug"
+        echo "  release/<mayor>.<menor>"
+        exit 1
+      fi
+
+      if [ "$tipo" = "trabajo" ] && [ "$destino" != "develop" ]; then
+        echo "ERROR: una rama de trabajo ($origen) debe apuntar a 'develop', no a '$destino'."
+        exit 1
+      fi
+
+      if [ "$tipo" = "hotfix" ] && [ "$destino" != "$CI_DEFAULT_BRANCH" ]; then
+        echo "ERROR: un hotfix debe apuntar a la rama principal '$CI_DEFAULT_BRANCH'."
+        exit 1
+      fi
+
+      if [ "$tipo" = "release" ] && [ "$destino" != "$CI_DEFAULT_BRANCH" ]; then
+        echo "ERROR: una release debe apuntar a la rama principal '$CI_DEFAULT_BRANCH'."
+        exit 1
+      fi
+
+      echo "OK: rama de $tipo valida hacia destino $destino."
+
+# Valida cierre de issue asociado al branch de trabajo.
+gitflow:issue:
+  extends: .gitflow
+  script:
+    - |
+      set -eu
+      origen="$CI_MERGE_REQUEST_SOURCE_BRANCH_NAME"
+      desc="${CI_MERGE_REQUEST_DESCRIPTION:-}"
+
+      case "$origen" in
+        release/*)
+          echo "OK: una release no requiere cierre de issue individual de trabajo."
+          exit 0
+          ;;
+      esac
+
+      if [ -z "$desc" ]; then
+        echo "ERROR: la descripcion del Merge Request esta vacia."
+        echo "Debe incluir 'Closes #<id>' o 'Fixes #<id>'."
+        exit 1
+      fi
+
+      if ! echo "$desc" | grep -Eqi '(close[sd]?|fix(e[sd])?|resolve[sd]?) +#[0-9]+'; then
+        echo "ERROR: falta clausula de cierre 'Closes #<id>' en la descripcion del MR."
+        exit 1
+      fi
+
+      id_rama="$(echo "$origen" | sed -E 's#^[a-z]+/([0-9]+)-.*#\1#')"
+      if ! echo "$desc " | grep -Eqi "(close[sd]?|fix(e[sd])?|resolve[sd]?) +#${id_rama}([^0-9]|$)"; then
+        echo "ERROR: la rama referencia el issue #${id_rama}, pero la descripcion no lo cierra explicitamente."
+        exit 1
+      fi
+
+      echo "OK: el MR cierra el issue #${id_rama} de forma reglamentaria."
+
+# Valida metadatos (milestone obligatorio y consistencia de labels de tipo).
+gitflow:metadatos:
+  extends: .gitflow
+  script:
+    - |
+      set -eu
+      origen="$CI_MERGE_REQUEST_SOURCE_BRANCH_NAME"
+      labels="${CI_MERGE_REQUEST_LABELS:-}"
+      milestone="${CI_MERGE_REQUEST_MILESTONE:-}"
+      falla=0
+
+      if [ -z "$milestone" ]; then
+        echo "ERROR: el Merge Request debe tener un milestone asignado."
+        falla=1
+      else
+        echo "OK: milestone '$milestone' detectado."
+      fi
+
+      case "$origen" in
+        feature/*) esperado='type::feature' ;;
+        bugfix/*)  esperado='type::bug' ;;
+        hotfix/*)  esperado='type::hotfix' ;;
+        chore/*)   esperado='type::chore' ;;
+        release/*) esperado='type::release' ;;
+        *)
+          echo "ERROR: prefijo de rama no identificado: '$origen'."
+          exit 1
+          ;;
+      esac
+
+      tipos="$(printf '%s\n' "$labels" | tr ',' '\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | grep '^type::' || true)"
+      cantidad="$(printf '%s\n' "$tipos" | sed '/^$/d' | wc -l | tr -d ' ')"
+
+      if [ "$cantidad" -ne 1 ]; then
+        echo "ERROR: el MR debe tener exactamente una etiqueta type::*; posee $cantidad."
+        echo "Etiquetas actuales: $labels"
+        falla=1
+      elif [ "$tipos" != "$esperado" ]; then
+        echo "ERROR: la rama '$origen' requiere etiqueta '$esperado', no '$tipos'."
+        falla=1
+      else
+        echo "OK: etiqueta '$esperado' coherente con el tipo de rama."
+      fi
+
+      prioridades="$(printf '%s\n' "$labels" | tr ',' '\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | grep '^priority::' || true)"
+      cantidad_prioridad="$(printf '%s\n' "$prioridades" | sed '/^$/d' | wc -l | tr -d ' ')"
+      if [ "$cantidad_prioridad" -gt 1 ]; then
+        echo "ERROR: el MR no puede contener multiples etiquetas de prioridad."
+        falla=1
+      fi
+
+      flujos="$(printf '%s\n' "$labels" | tr ',' '\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | grep '^workflow::' || true)"
+      cantidad_flujo="$(printf '%s\n' "$flujos" | sed '/^$/d' | wc -l | tr -d ' ')"
+      if [ "$cantidad_flujo" -gt 1 ]; then
+        echo "ERROR: el MR no puede contener multiples etiquetas de workflow."
+        falla=1
+      fi
+
+      exit "$falla"
+
+# Valida calidad y formato de los mensajes de commit en el MR.
+gitflow:commits:
+  extends: .gitflow
+  variables:
+    GIT_DEPTH: "0"
+  before_script:
+    - apk add --no-cache git >/dev/null
+  script:
+    - |
+      set -eu
+      base="$CI_MERGE_REQUEST_DIFF_BASE_SHA"
+      asuntos="$(mktemp)"
+      trap 'rm -f "$asuntos"' EXIT
+
+      git log --no-merges --format=%s "${base}..HEAD" > "$asuntos"
+      if [ ! -s "$asuntos" ]; then
+        echo "ERROR: el MR no contiene commits evaluables."
+        exit 1
+      fi
+
+      falla=0
+      while IFS= read -r asunto; do
+        largo=${#asunto}
+        if [ "$largo" -lt 10 ]; then
+          echo "ERROR ($largo caracteres, demasiado corto): $asunto"
+          falla=1
+        elif [ "$largo" -gt 72 ]; then
+          echo "ERROR ($largo caracteres, excede limite de 72): $asunto"
+          falla=1
+        elif echo "$asunto" | grep -Eqi '^(wip|todo|test|pruebas?|cambios|arreglos|update|fix(es)?|minor|varios|\.+)\.?$'; then
+          echo "ERROR (mensaje no descriptivo o provisional): $asunto"
+          falla=1
+        else
+          echo "OK: $asunto"
+        fi
+      done < "$asuntos"
+
+      if [ "$falla" -ne 0 ]; then
+        echo "El mensaje de commit debe describir el cambio funcional entre 10 y 72 caracteres."
+        echo "Ejemplo: Registrar servicio de auditoria con persistencia en segundo plano"
+        exit 1
+      fi
+
+# Comprobacion de sincronizacion de version de plantilla.
+gitflow:plantilla:
+  extends: .gitflow
+  allow_failure: true
+  script:
+    - |
+      set -eu
+      esperada="$PLANTILLA_VERSION_ESPERADA"
+      if [ -f plantilla.version ]; then
+        actual="$(tr -d ' \t\r\n' < plantilla.version)"
+      else
+        actual="(sin plantilla.version)"
+      fi
+
+      echo "Version esperada: $esperada"
+      echo "Version actual:   $actual"
+
+      if [ "$actual" = "$esperada" ]; then
+        echo "OK: plantilla en version correcta."
+        exit 0
+      fi
+
+      echo "AVISO: la plantilla local difiere de la version de referencia."
+      exit 1
+

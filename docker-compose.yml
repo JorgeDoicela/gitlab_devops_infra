@@ -1,0 +1,28 @@
+# Base de datos de desarrollo local efímera para pruebas de integración
+# Uso:
+#   docker compose up -d
+#   docker compose down -v   # Limpia y purga el volumen
+
+services:
+  database:
+    image: mysql:5.7
+    restart: unless-stopped
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    environment:
+      MYSQL_ROOT_PASSWORD: root_desarrollo
+      MYSQL_DATABASE: app_db
+      MYSQL_USER: app_user
+      MYSQL_PASSWORD: app_password
+    ports:
+      - "127.0.0.1:3306:3306"
+    volumes:
+      - db_datos:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-proot_desarrollo", "--silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  db_datos:
+
