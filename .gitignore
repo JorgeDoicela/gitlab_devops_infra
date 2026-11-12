@@ -46,3 +46,4 @@ appsettings.Production.json
 *.swp
 .DS_Store
 Thumbs.db
+
