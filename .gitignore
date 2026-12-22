@@ -28,11 +28,13 @@ reports/
 paquete/
 release.zip
 gitleaks.sarif
+.sonar/
 
 # Configuraciones locales y secretos
 .env
 .env.*
 !.env.example
+!.env.gitlab.example
 appsettings.Development.json
 appsettings.Staging.json
 appsettings.Production.json

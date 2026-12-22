@@ -4,6 +4,7 @@
 include:
   - local: '/.gitlab/ci/gitflow.yml'
   - local: '/.gitlab/ci/gitleaks.yml'
+  - local: '/.gitlab/ci/sonarqube.yml'
 
 variables:
   APP_NOMBRE: "MiApp"
@@ -17,6 +18,10 @@ variables:
   NODE_IMAGE: "node:20-alpine"
   CHROME_IMAGE: "trion/ng-cli-karma:latest"
   DOCKER_IMAGE: "docker:27"
+
+  # Calidad de codigo (SonarQube; se activa al definir SONAR_HOST_URL y SONAR_TOKEN en CI/CD Variables)
+  SONAR_MODULO_BACKEND: "true"
+  SONAR_BLOQUEA: "true"
 
   # Caches y optimización de restauración
   NUGET_PACKAGES: "$CI_PROJECT_DIR/.nuget/packages"
@@ -58,10 +63,9 @@ test:api:
       --no-build
       --logger "trx;LogFileName=resultados.trx"
       --logger "console;verbosity=normal"
+      --collect:"XPlat Code Coverage"
       --results-directory TestResults
-      /p:CollectCoverage=true
-      /p:CoverletOutputFormat=cobertura
-      /p:CoverletOutput=../TestResults/coverage.cobertura.xml
+      -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=cobertura
     - find TestResults -name 'coverage.cobertura.xml' -exec cp {} cobertura.xml \; || true
     - >
       dotnet list $SOLUCION package --vulnerable --include-transitive 2>&1 | tee vulnerables.txt

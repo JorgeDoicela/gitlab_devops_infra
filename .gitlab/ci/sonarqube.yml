@@ -1,0 +1,134 @@
+# Modulo de Calidad de Codigo con SonarQube Community (Agnostico).
+# Compatible con SonarQube Community autohosteado (en Docker Compose o servidor dedicado).
+#
+# Modos de ejecucion:
+#   - SONAR_MODULO_BACKEND == "true": utiliza dotnet-sonarscanner (compila, ejecuta pruebas con cobertura OpenCover
+#     y analiza ademas frontend/TypeScript con LCOV si test:web genero el reporte).
+#   - SONAR_MODULO_BACKEND != "true": utiliza sonarsource/sonar-scanner-cli sobre todo el repositorio.
+#
+# Politica de disparo (alineada con SonarQube Community sin analisis multi-rama):
+#   - Sin SONAR_HOST_URL definida: el job no se crea (permite operar sin SonarQube configurado).
+#   - MR hacia la rama principal (release/*, hotfix/*): automatico y bloqueante por Quality Gate
+#     (definir SONAR_BLOQUEA="false" para modo aviso no bloqueante).
+#   - Rama develop: ejecucion manual y no bloqueante.
+#   - Rama principal y tags: no corre.
+#
+# Variables requeridas en GitLab (Settings -> CI/CD -> Variables, a nivel de grupo o proyecto):
+#   - SONAR_HOST_URL : URL del servidor SonarQube (ej. http://sonarqube:9000 o http://192.168.x.x:9000)
+#   - SONAR_TOKEN    : Token de analisis de SonarQube (Enmascarada)
+
+variables:
+  SONAR_SCANNER_IMAGE: "sonarsource/sonar-scanner-cli:12.5"
+  SONAR_MODULO_BACKEND: "true"
+  SONAR_BLOQUEA: "true"
+  SONAR_PROJECT_KEY: "$CI_PROJECT_PATH_SLUG"
+  SONAR_QUALITYGATE_TIMEOUT: "600"
+  SONAR_EXCLUSIONES: "**/node_modules/**,**/dist/**,**/build/**,**/Migrations/**,**/wwwroot/lib/**,.nuget/**,.npm/**,.sonar/**,TestResults/**,coverage/**,paquete/**"
+
+.sonarqube:
+  stage: test
+  interruptible: true
+  resource_group: sonarqube
+  variables:
+    GIT_DEPTH: "0"
+    SONAR_USER_HOME: "$CI_PROJECT_DIR/.sonar"
+  before_script:
+    - |
+      : "${SONAR_HOST_URL:?Falta configurar la variable CI/CD SONAR_HOST_URL}"
+      : "${SONAR_TOKEN:?Falta configurar la variable CI/CD SONAR_TOKEN}"
+
+sonarqube:dotnet:
+  extends: .sonarqube
+  image: $DOTNET_IMAGE
+  needs:
+    - job: "test:web"
+      optional: true
+  cache:
+    key: "nuget-${APP_NOMBRE}-${CI_COMMIT_REF_SLUG}"
+    paths:
+      - .nuget/packages/
+  rules:
+    - if: '$SONAR_HOST_URL == null || $SONAR_HOST_URL == ""'
+      when: never
+    - if: $SONAR_MODULO_BACKEND != "true"
+      when: never
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $CI_DEFAULT_BRANCH && $SONAR_BLOQUEA == "false"
+      allow_failure: true
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_BRANCH == "develop"
+      when: manual
+      allow_failure: true
+  script:
+    - |
+      set -eu
+      export PATH="$PATH:$HOME/.dotnet/tools"
+      if ! command -v dotnet-sonarscanner >/dev/null 2>&1; then
+        dotnet tool install --global dotnet-sonarscanner
+      fi
+
+      set -- \
+        /k:"$SONAR_PROJECT_KEY" \
+        /n:"$CI_PROJECT_PATH" \
+        /d:sonar.host.url="$SONAR_HOST_URL" \
+        /d:sonar.token="$SONAR_TOKEN" \
+        /d:sonar.qualitygate.wait=true \
+        /d:sonar.qualitygate.timeout="$SONAR_QUALITYGATE_TIMEOUT" \
+        /d:sonar.cs.opencover.reportsPaths="TestResults/**/coverage.opencover.xml" \
+        /d:sonar.exclusions="$SONAR_EXCLUSIONES"
+
+      if [ -n "${CARPETA_WEB:-}" ] && [ -f "${CARPETA_WEB}/coverage/lcov.info" ]; then
+        set -- "$@" "/d:sonar.javascript.lcov.reportPaths=${CARPETA_WEB}/coverage/lcov.info"
+      fi
+
+      dotnet sonarscanner begin "$@"
+
+      dotnet restore "$SOLUCION"
+      dotnet build "$SOLUCION" --configuration Release --no-restore --no-incremental
+      dotnet test "$SOLUCION" \
+        --configuration Release \
+        --no-build \
+        --collect:"XPlat Code Coverage" \
+        --results-directory TestResults \
+        -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=opencover
+
+      dotnet sonarscanner end /d:sonar.token="$SONAR_TOKEN"
+
+sonarqube:generico:
+  extends: .sonarqube
+  image:
+    name: $SONAR_SCANNER_IMAGE
+    entrypoint: [""]
+  needs:
+    - job: "test:web"
+      optional: true
+  cache:
+    key: "sonar-${APP_NOMBRE}"
+    paths:
+      - .sonar/cache
+  rules:
+    - if: '$SONAR_HOST_URL == null || $SONAR_HOST_URL == ""'
+      when: never
+    - if: $SONAR_MODULO_BACKEND == "true"
+      when: never
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $CI_DEFAULT_BRANCH && $SONAR_BLOQUEA == "false"
+      allow_failure: true
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_BRANCH == "develop"
+      when: manual
+      allow_failure: true
+  script:
+    - |
+      set -eu
+      set -- \
+        -Dsonar.projectKey="$SONAR_PROJECT_KEY" \
+        -Dsonar.projectName="$CI_PROJECT_PATH" \
+        -Dsonar.sources=. \
+        -Dsonar.exclusions="$SONAR_EXCLUSIONES" \
+        -Dsonar.qualitygate.wait=true \
+        -Dsonar.qualitygate.timeout="$SONAR_QUALITYGATE_TIMEOUT"
+
+      if [ -n "${CARPETA_WEB:-}" ] && [ -f "${CARPETA_WEB}/coverage/lcov.info" ]; then
+        set -- "$@" "-Dsonar.javascript.lcov.reportPaths=${CARPETA_WEB}/coverage/lcov.info"
+      fi
+
+      sonar-scanner "$@"

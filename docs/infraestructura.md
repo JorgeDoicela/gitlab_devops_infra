@@ -16,9 +16,13 @@ Este documento detalla la topologia tecnica, la configuracion de servidores, los
 [ GitLab Runners (Agentes) ]
   ├── Runner CI (Ejecutor Docker):
   │     - Contenedor alpine: validaciones gitflow y gitleaks
-  │     - Contenedor mcr.microsoft.com/dotnet/sdk:8.0: build, test y vulnerabilidades
-  │     - Contenedor trion/ng-cli-karma: pruebas unitarias de SPA con Chrome headless
+  │     - Contenedor mcr.microsoft.com/dotnet/sdk:8.0: build, test, vulnerabilidades y dotnet-sonarscanner
+  │     - Contenedor trion/ng-cli-karma: pruebas unitarias de SPA con Chrome headless (cobertura Cobertura + LCOV)
   │     - Contenedor node:20: auditoria npm y empaquetado de producción
+  │     - Contenedor sonarsource/sonar-scanner-cli: análisis estático genérico (proyectos sin .NET)
+  │           │
+  │           ▼
+  │     [ SonarQube Community + PostgreSQL 16 ] (Quality Gate bloqueante en MR hacia main)
   │
   └── Runner Deploy (Ejecutor Shell o Docker con SSH):
         - Empaqueta zips en release.zip (api + app)
@@ -62,6 +66,32 @@ Las variables deben configurarse con **ámbito de entorno (Environment Scope)** 
 | `DEPLOY_SSH_KEY` | File | Clave privada SSH Dev | Clave privada SSH Staging | Clave privada SSH Prod | **Protegida** (Debe terminar con salto de línea) |
 | `DEPLOY_HOST_KEY` | Variable | Clave pública del host | Clave pública del host | Clave pública del host | Known hosts del servidor |
 | `TAG_TOKEN` | Variable | N/A | N/A | Token GitLab (Maintainer, api) | **Protegida y Enmascarada** |
+| `SONAR_HOST_URL` | Variable | `*` (Grupo o Proyecto) | `*` | `*` | URL del servidor SonarQube (ej. `http://sonarqube:9000`) |
+| `SONAR_TOKEN` | Variable | `*` (Grupo o Proyecto) | `*` | `*` | **Enmascarada** (Global Analysis Token o Project Token) |
+
+---
+
+## 3.1. Requisitos de Infraestructura para GitLab CE + SonarQube Autohosteado
+
+### Dimensionamiento de Recursos
+* **Entorno compartido / producción:** Se recomienda un servidor Linux dedicado con al menos **16 GB RAM dedicados** (ideal 24–32 GB) o **desacoplar GitLab CE y SonarQube en dos hosts independientes** (arquitectura recomendada para evitar contención entre Puma/Sidekiq y Elasticsearch).
+* **Laboratorio local (equipos con 16 GB RAM compartidos con el SO):** Usar `docker-compose.gitlab.yml` con los límites de memoria definidos (`GITLAB_MEM_LIMIT=6g`, `SONAR_MEM_LIMIT=3g`, `SONAR_DB_MEM_LIMIT=512m`) o levantar los servicios por bloques (`gitlab gitlab-runner` / `sonarqube-db sonarqube`).
+
+### Parámetros de Kernel Requeridos por SonarQube (Elasticsearch)
+SonarQube requiere `vm.max_map_count >= 524288` y `fs.file-max >= 131072`:
+
+* **En servidores Linux (persistente):**
+  ```bash
+  sudo tee /etc/sysctl.d/99-sonarqube.conf <<'EOF'
+  vm.max_map_count=524288
+  fs.file-max=131072
+  EOF
+  sudo sysctl --system
+  ```
+* **En Windows con Docker Desktop (WSL2):**
+  ```powershell
+  wsl -d docker-desktop sysctl -w vm.max_map_count=524288
+  ```
 
 ---
 

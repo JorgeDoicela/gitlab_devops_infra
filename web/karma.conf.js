@@ -24,7 +24,8 @@ module.exports = function (config) {
       reporters: [
         { type: 'html' },
         { type: 'text-summary' },
-        { type: 'cobertura', file: 'cobertura-coverage.xml' }
+        { type: 'cobertura', file: 'cobertura-coverage.xml' },
+        { type: 'lcovonly', file: 'lcov.info' }
       ]
     },
     junitReporter: {

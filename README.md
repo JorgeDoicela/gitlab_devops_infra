@@ -21,7 +21,8 @@ Emula mediante contenedores Docker y scripts POSIX funcionalidades que en GitLab
 ├── .gitlab/
 │   ├── ci/
 │   │   ├── gitflow.yml          # Reglas de validacion de flujo de ramas, commits e issues
-│   │   └── gitleaks.yml         # Escaneo estatico de secretos en el historial Git
+│   │   ├── gitleaks.yml         # Escaneo estatico de secretos en el historial Git
+│   │   └── sonarqube.yml        # Analisis de calidad y Quality Gate en SonarQube Community
 │   ├── issue_templates/         # Plantillas estructuradas para Issues (Feature, Bug, Hotfix, etc.)
 │   └── merge_request_templates/ # Plantillas estandarizadas para revision de codigo
 ├── deploy/
@@ -31,9 +32,10 @@ Emula mediante contenedores Docker y scripts POSIX funcionalidades que en GitLab
 ├── scripts/
 │   ├── seed-labels.sh           # Sincronizacion de etiquetas en GitLab via API REST
 │   └── nuevo-proyecto.sh        # Inicializador automatico de nuevos repositorios
+├── .env.gitlab.example          # Plantilla de variables para el stack GitLab + SonarQube
 ├── .gitlab-ci.yml               # Pipeline multietapa (validar -> test -> paquete -> desplegar)
 ├── .gitleaks.toml               # Reglas de exclusion y falsos positivos de secretos
-├── docker-compose.gitlab.yml     # Manifiesto para correr GitLab CE y Runner en Docker local
+├── docker-compose.gitlab.yml    # Manifiesto para GitLab CE, Runner, SonarQube y PostgreSQL 16
 ├── CONTRIBUTING.md              # Normativa tecnica de contribucion y convencion GitFlow
 └── CHANGELOG.md                 # Historial formal de cambios bajo SemVer
 ```
@@ -52,25 +54,34 @@ Para activar los despliegues continuos hacia entornos de desarrollo, staging o p
 | `DEPLOY_HOST_KEY` | Variable | (Opcional) Huella publica del servidor obtenida con `ssh-keyscan`. |
 | `DEPLOY_PORT` | Variable | (Opcional) Puerto del servicio SSH (por defecto: `22`). |
 | `TAG_TOKEN` | Variable (Masked) | Token de acceso personal o de proyecto con rol `Maintainer` y ambito `api` (para etiquetado automatico). |
+| `SONAR_HOST_URL` | Variable | (Opcional) URL del servidor SonarQube (ej. `http://sonarqube:9000` en red Docker o IP interna). Al definirla se activa `.gitlab/ci/sonarqube.yml`. |
+| `SONAR_TOKEN` | Variable (Masked) | Token de analisis de SonarQube (Global Analysis Token o Project Token). Requerido si `SONAR_HOST_URL` esta definida. |
 
 ---
 
-## 4. Como Poner en Marcha un Laboratorio Local
+## 4. Como Poner en Marcha un Laboratorio Local (GitLab CE + SonarQube)
 
-Si desea experimentar con esta infraestructura en su maquina local sin costos en la nube:
+Si desea desplegar el stack completo en Docker (servidor Linux o laboratorio local):
 
-1. Inicie la instancia de GitLab CE y el Runner con Docker Compose:
+1. Prepare el archivo de variables de entorno:
    ```bash
-   docker compose -f docker-compose.gitlab.yml up -d
+   cp .env.gitlab.example .env.gitlab
    ```
-2. Abra su navegador en `http://localhost:8080`.
-3. Obtenga la contraseña inicial del usuario `root`:
+   Ajuste `SONAR_DB_PASSWORD` y, si corresponde, `GITLAB_EXTERNAL_URL`.
+2. Asegure el parametro de kernel requerido por SonarQube (`vm.max_map_count`):
+   * Linux: `sudo sysctl -w vm.max_map_count=524288`
+   * Windows (Docker Desktop / WSL2): `wsl -d docker-desktop sysctl -w vm.max_map_count=524288`
+3. Inicie GitLab CE, Runner, PostgreSQL 16 y SonarQube Community:
    ```bash
-   docker exec -it devops-clean-template-gitlab-1 grep 'Password:' /etc/gitlab/initial_root_password
+   docker compose --env-file .env.gitlab -f docker-compose.gitlab.yml up -d
    ```
-4. Registre el Runner local (conectado a la red Docker de GitLab):
+   *(En equipos con <= 16 GB de RAM compartidos, puede iniciar solo los servicios necesarios: `up -d gitlab gitlab-runner` o `up -d sonarqube-db sonarqube`.)*
+4. Acceda a los servicios:
+   * **GitLab CE:** `http://localhost:8080` (usuario `root`; contraseña inicial con `docker exec -it <contenedor-gitlab> grep 'Password:' /etc/gitlab/initial_root_password`).
+   * **SonarQube Community:** `http://localhost:9000` (credenciales iniciales `admin` / `admin`; cambiar en el primer ingreso).
+5. Registre el Runner local conectado a la red Docker `red_gitlab_dev`:
    ```bash
-   docker exec -it devops-clean-template-gitlab-runner-1 gitlab-runner register \
+   docker exec -it <contenedor-runner> gitlab-runner register \
      --non-interactive \
      --url "http://gitlab:8080" \
      --clone-url "http://gitlab:8080" \
@@ -79,6 +90,11 @@ Si desea experimentar con esta infraestructura en su maquina local sin costos en
      --docker-image "mcr.microsoft.com/dotnet/sdk:8.0" \
      --docker-network-mode "red_gitlab_dev"
    ```
+6. Conecte SonarQube con GitLab CI/CD:
+   * En SonarQube (**My Account -> Security**), genere un **Global Analysis Token**.
+   * En GitLab (**Settings -> CI/CD -> Variables**, a nivel de grupo o proyecto), configure:
+     * `SONAR_HOST_URL` = `http://sonarqube:9000` (o la URL interna de su servidor SonarQube).
+     * `SONAR_TOKEN` = `<token-generado>` (marcar como **Masked**).
 
 ---
 
