@@ -1,17 +1,18 @@
-# DevOps Starter Kit & CI/CD Blueprint
-Monorepo (.NET API + Angular / SPA) con Pipeline Automatizado, Gobernanza GitFlow y Despliegue Idempotente.
+# gitlab_devops_infra
+Infraestructura DevOps autohosteada con GitLab CE, GitLab Runner, SonarQube Community, gobernanza GitFlow y pipelines CI/CD con despliegue idempotente.
 
 ---
 
 ## 1. Descripcion General
 
-Este proyecto constituye un **blueprint de ingenieria DevOps de nivel de produccion**, diseñado para operar de forma autonoma tanto en instancias de **GitLab Community Edition (CE)** autohospedadas como en **GitLab.com (SaaS)**.
+Este repositorio centraliza la infraestructura DevOps personal autohosteada basada en **GitLab Community Edition (CE)** y **SonarQube Community**, junto con pipelines CI/CD reutilizables, scripts de provisionamiento y plantillas base para proyectos (.NET API + Angular / SPA).
 
-Emula mediante contenedores Docker y scripts POSIX funcionalidades que en GitLab estan restringidas a licencias comerciales (*Premium* y *Ultimate*):
+Proporciona mediante contenedores Docker y scripts POSIX funcionalidades que en GitLab estan restringidas a licencias comerciales (*Premium* y *Ultimate*):
 - **Push Rules y Branch Protection avanzada:** Validacion estricta de nombres de ramas, mensajes de commit legibles y vinculacion obligatoria de issues en Merge Requests.
 - **Deteccion de Secretos (Secret Detection):** Analisis continuo de historial con Gitleaks y exportacion de reportes de vulnerabilidad en formato SARIF.
+- **Calidad de Codigo y Quality Gate:** Analisis estatico y cobertura (.NET OpenCover + TypeScript/JS LCOV) con SonarQube Community y bloqueo en Merge Requests hacia `main`.
 - **Scoped Labels:** Taxonomia jerarquica de etiquetas (`type::*`, `priority::*`, `workflow::*`) creada via API mediante scripts idempotentes.
-- **Despliegue Idempotente con Rollback:** Despliegue atómico sobre IIS o servidores web mediante SSH, proteccion con `app_offline.htm`, comprobacion de salud activa (`GET /health/live`) y restauracion automatica inmediata en caso de falla.
+- **Despliegue Idempotente con Rollback:** Despliegue atomico sobre IIS o servidores web mediante SSH, proteccion con `app_offline.htm`, comprobacion de salud activa (`GET /health/live`) y restauracion automatica inmediata en caso de falla.
 
 ---
 
@@ -59,9 +60,11 @@ Para activar los despliegues continuos hacia entornos de desarrollo, staging o p
 
 ---
 
-## 4. Como Poner en Marcha un Laboratorio Local (GitLab CE + SonarQube)
+## 4. Despliegue de la Infraestructura Autohosteada (GitLab CE + SonarQube)
 
-Si desea desplegar el stack completo en Docker (servidor Linux o laboratorio local):
+El manifiesto `docker-compose.gitlab.yml` fija el nombre de proyecto `gitlab_devops_infra` para mantener contenedores y volumenes persistentes independientes del nombre de la carpeta local.
+
+Para desplegar el stack completo en Docker (servidor Linux o entorno local):
 
 1. Prepare el archivo de variables de entorno:
    ```bash

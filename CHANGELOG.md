@@ -6,6 +6,10 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+### Cambiado
+- Renombrado del repositorio a `gitlab_devops_infra` y consolidacion como repositorio de infraestructura DevOps autohosteada (GitLab CE, Runner, SonarQube Community y pipelines CI/CD).
+- Fijado `name: gitlab_devops_infra` en `docker-compose.gitlab.yml` para desacoplar el nombrado de contenedores y volumenes persistentes del directorio local.
+
 ### Añadido
 - Integración de SonarQube Community y PostgreSQL 16 en `docker-compose.gitlab.yml` con healthchecks, ulimits, límites de memoria y plantilla `.env.gitlab.example`.
 - Módulo agnóstico `.gitlab/ci/sonarqube.yml` con soporte para `.NET` (`dotnet-sonarscanner` + OpenCover + LCOV) y proyectos genéricos (`sonar-scanner-cli`), Quality Gate bloqueante en MR hacia `main` y activación condicional por `SONAR_HOST_URL`.

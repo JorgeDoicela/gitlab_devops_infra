@@ -1,4 +1,5 @@
-# Entorno Autohosteado Completo: GitLab CE + GitLab Runner + SonarQube Community + PostgreSQL 16
+# Infraestructura DevOps Autohosteada (gitlab_devops_infra)
+# Stack: GitLab CE + GitLab Runner + SonarQube Community + PostgreSQL 16
 #
 # Requisitos previos en el host (Linux o WSL2 en Windows):
 #   sysctl -w vm.max_map_count=524288
@@ -19,6 +20,8 @@
 # Comunicacion interna desde Runners en red_gitlab_dev:
 #   GITLAB URL:     http://gitlab:8080
 #   SONAR_HOST_URL: http://sonarqube:9000
+
+name: gitlab_devops_infra
 
 services:
   gitlab:
